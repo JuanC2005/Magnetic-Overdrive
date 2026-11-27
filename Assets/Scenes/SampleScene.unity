@@ -174,7 +174,10 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 6635245195314443262, guid: 6a1d26845dbc4f946a382da417316fb9, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 587759047}
   m_SourcePrefab: {fileID: -4161369568681901532, guid: 6a1d26845dbc4f946a382da417316fb9, type: 3}
 --- !u!4 &22779710 stripped
 Transform:
@@ -445,6 +448,33 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!1 &587759046 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 6635245195314443262, guid: 6a1d26845dbc4f946a382da417316fb9, type: 3}
+  m_PrefabInstance: {fileID: 22779709}
+  m_PrefabAsset: {fileID: 0}
+--- !u!95 &587759047
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 587759046}
+  m_Enabled: 1
+  m_Avatar: {fileID: 9000000, guid: 593af5bc1610f4e468a21633fc0dcc16, type: 2}
+  m_Controller: {fileID: 9100000, guid: 4bd76657d1a2672489f018985a46f1f9, type: 2}
+  m_CullingMode: 0
+  m_UpdateMode: 0
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
@@ -739,12 +769,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MovimientoJoule3D
   velocidad: 7
   velocidadRotacion: 10
-  fuerzaSalto: 6
+  fuerzaSalto: 3.5
   detectorSuelo: {fileID: 0}
   radioSuelo: 0.25
   capaSuelo:
     serializedVersion: 2
-    m_Bits: 0
+    m_Bits: 1
 --- !u!114 &1139570764
 MonoBehaviour:
   m_ObjectHideFlags: 0
