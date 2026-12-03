@@ -3945,9 +3945,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::TurbineController
   polarity: 0
   kind: 3
-  rotorTransforms: []
-  rotationSpeed: 35
-  boostedRotationSpeed: 120
   boostDuration: 2
 --- !u!1 &5773674907762795821
 GameObject:

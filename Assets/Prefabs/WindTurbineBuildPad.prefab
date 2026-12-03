@@ -80,7 +80,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BuildPad
   turbinePrefab: {fileID: 0}
   buildPoint: {fileID: 0}
-  interactionRadius: 3
+  interactionRadius: 5
 --- !u!65 &2729023874831319829
 BoxCollider:
   m_ObjectHideFlags: 0

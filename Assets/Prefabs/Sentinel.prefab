@@ -116,8 +116,9 @@ MonoBehaviour:
   alertDuration: 0.35
   attackCooldown: 2.5
   projectileDamage: 12
-  projectilePrefab: {fileID: 0}
+  projectilePrefab: {fileID: 4903483856269850970, guid: 40714c4017cb15e4281722aa22fee792, type: 3}
   projectileOrigin: {fileID: 0}
+  maxHealth: 100
 --- !u!1 &1287021821308807629
 GameObject:
   m_ObjectHideFlags: 0
