@@ -11,14 +11,16 @@ public class JouleCameraFollow : MonoBehaviour
     [SerializeField] private float distance = 5.5f;
     [SerializeField] private Vector3 shoulderOffset = new Vector3(0.65f, 0.15f, 0f);
     [SerializeField] private float sensitivity = 0.12f;
-    [SerializeField] private float minPitch = -35f;
-    [SerializeField] private float maxPitch = 70f;
+    [SerializeField] private float minPitch = -60f;
+    [SerializeField] private float maxPitch = 85f;
     [SerializeField] private float positionSmooth = 18f;
     [SerializeField] private float rotationSmooth = 20f;
+    [SerializeField] private float lookUpLift = 0.18f;
 
     [Header("Colision")]
     [SerializeField] private float collisionRadius = 0.22f;
     [SerializeField] private float collisionPadding = 0.12f;
+    [SerializeField] private float minimumDistance = 1.4f;
     [SerializeField] private LayerMask collisionMask = ~0;
 
     private GameplayInputRouter input;
@@ -98,7 +100,8 @@ public class JouleCameraFollow : MonoBehaviour
         float rotationBlend = 1f - Mathf.Exp(-rotationSmooth * Time.unscaledDeltaTime);
         transform.position = Vector3.Lerp(transform.position, desiredPosition, positionBlend);
 
-        Quaternion desiredRotation = Quaternion.LookRotation(pivot - transform.position, Vector3.up);
+        Vector3 lookTarget = pivot + Vector3.up * Mathf.Max(0f, -pitch) * lookUpLift;
+        Quaternion desiredRotation = Quaternion.LookRotation(lookTarget - transform.position, Vector3.up);
         transform.rotation = Quaternion.Slerp(transform.rotation, desiredRotation, rotationBlend);
     }
 
@@ -152,6 +155,7 @@ public class JouleCameraFollow : MonoBehaviour
 
         Vector3 direction = desiredOffset / desiredDistance;
         float nearest = desiredDistance;
+        Vector3 pushNormal = Vector3.zero;
         RaycastHit[] hits = Physics.SphereCastAll(pivot, collisionRadius, direction, desiredDistance, collisionMask, QueryTriggerInteraction.Ignore);
         foreach (RaycastHit hit in hits)
         {
@@ -160,9 +164,20 @@ public class JouleCameraFollow : MonoBehaviour
                 continue;
             }
 
-            nearest = Mathf.Min(nearest, Mathf.Max(0.35f, hit.distance - collisionPadding));
+            float candidate = Mathf.Max(minimumDistance, hit.distance - collisionPadding);
+            if (candidate < nearest)
+            {
+                nearest = candidate;
+                pushNormal = hit.normal;
+            }
         }
 
-        return direction * nearest;
+        Vector3 resolved = direction * nearest;
+        if (nearest <= minimumDistance + 0.05f && pushNormal.sqrMagnitude > 0.001f)
+        {
+            resolved += pushNormal * (collisionRadius + collisionPadding);
+        }
+
+        return resolved;
     }
 }

@@ -11,6 +11,7 @@ public class GameplayEndToEndProbe : MonoBehaviour
     private Mouse mouse;
     private Keyboard keyboard;
     private bool failed;
+    private bool hadException;
 
     public bool RunOnStart
     {
@@ -29,6 +30,7 @@ public class GameplayEndToEndProbe : MonoBehaviour
     private IEnumerator Run()
     {
         yield return null;
+        Application.logMessageReceived += OnLogReceived;
         mouse = InputSystem.AddDevice<Mouse>();
         keyboard = InputSystem.AddDevice<Keyboard>();
         PlayerInput playerInput = Object.FindFirstObjectByType<PlayerInput>();
@@ -66,10 +68,30 @@ public class GameplayEndToEndProbe : MonoBehaviour
         yield return null;
         Check("mouse camera orbit", Mathf.Abs(Mathf.DeltaAngle(initialYaw, cameraRig.transform.eulerAngles.y)) > 0.1f);
 
+        cameraRig.ApplyLookDelta(new Vector2(0f, 700f));
+        yield return new WaitForSeconds(0.3f);
+        Check("camera high pitch", cameraRig.Forward.y > 0.5f);
+        cameraRig.ApplyLookDelta(new Vector2(0f, -700f));
+        yield return new WaitForSeconds(0.3f);
+
         JouleMagneticController controller = Object.FindFirstObjectByType<JouleMagneticController>();
         Camera camera = Camera.main;
+        GameObject joule = GameObject.Find("Joule");
+        Rigidbody jouleBody = joule.GetComponent<Rigidbody>();
+        Vector3 spawnPoint = joule.transform.position;
+
+        GameObject highAnchorObject = new GameObject("E2EHighAnchor");
+        highAnchorObject.transform.position = camera.transform.position + camera.transform.forward * 8f + Vector3.up * 1f;
+        highAnchorObject.AddComponent<SphereCollider>().radius = 0.7f;
+        MagneticAnchor highAnchor = highAnchorObject.AddComponent<MagneticAnchor>();
+        Physics.SyncTransforms();
+        yield return null;
+        Check("aim assist locks anchor", controller.AimTarget == highAnchor);
+        Object.Destroy(highAnchorObject);
+        yield return null;
+
         GameObject anchorObject = new GameObject("E2EAnchor");
-        anchorObject.transform.position = camera.transform.position + camera.transform.forward * 6f;
+        anchorObject.transform.position = camera.transform.position + camera.transform.forward * 12f;
         anchorObject.AddComponent<SphereCollider>().radius = 1f;
         anchorObject.AddComponent<MagneticAnchor>();
         Physics.SyncTransforms();
@@ -77,9 +99,83 @@ public class GameplayEndToEndProbe : MonoBehaviour
         controller.FireMagnet();
         yield return null;
         Check("magnet hook", controller.IsAttached && Object.FindFirstObjectByType<MagneticRope>()?.HasTarget == true);
+
+        float reelBefore = Vector3.Distance(joule.transform.position, anchorObject.transform.position);
+        controller.BeginInteract();
+        yield return new WaitForSeconds(0.2f);
+        float reelAfter = Vector3.Distance(joule.transform.position, anchorObject.transform.position);
+        Debug.Log("[E2E INFO] reel distance " + reelBefore.ToString("0.0") + " -> " + reelAfter.ToString("0.0"));
+        Check("e reel pulls", reelAfter < reelBefore - 1.0f);
+        controller.EndInteract();
+        yield return new WaitForSeconds(0.3f);
+        float afterShortE = Vector3.Distance(joule.transform.position, anchorObject.transform.position);
+        Debug.Log("[E2E INFO] snap-back distance " + reelAfter.ToString("0.0") + " -> " + afterShortE.ToString("0.0"));
+        Check("no snap-back after short e", afterShortE < reelAfter + 0.5f);
         controller.ReleaseMagnet(false);
         yield return null;
-        Check("gravity restored after release", controller.GetComponent<Rigidbody>().useGravity);
+        Check("gravity restored after release", jouleBody.useGravity);
+        ResetJoule(jouleBody, spawnPoint);
+        yield return new WaitForSeconds(0.2f);
+
+        controller.FireMagnet();
+        yield return null;
+        bool attachedBeforeImpulse = controller.IsAttached;
+        controller.ReleaseMagnet(true);
+        yield return null;
+        Debug.Log("[E2E INFO] impulse attached=" + attachedBeforeImpulse + " vy=" + jouleBody.linearVelocity.y.ToString("0.00") + " gravity=" + jouleBody.useGravity);
+        Check("release impulse", jouleBody.useGravity && jouleBody.linearVelocity.y > 0.5f);
+        controller.ReleaseMagnet(false);
+        ResetJoule(jouleBody, spawnPoint);
+        Object.Destroy(anchorObject);
+        yield return new WaitForSeconds(0.2f);
+
+        GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.name = "E2EWall";
+        wall.transform.position = camera.transform.position + camera.transform.forward * 2.5f;
+        wall.transform.localScale = new Vector3(3f, 3f, 0.4f);
+        Physics.SyncTransforms();
+        yield return null;
+        controller.FireMagnet();
+        yield return null;
+        Check("surface grapple", controller.IsSurfaceAttached && controller.IsAttached);
+
+        GameObject chainAnchorObject = new GameObject("E2EChainAnchor");
+        chainAnchorObject.transform.position = camera.transform.position + camera.transform.forward * 6f;
+        chainAnchorObject.AddComponent<SphereCollider>().radius = 1f;
+        MagneticAnchor chainAnchor = chainAnchorObject.AddComponent<MagneticAnchor>();
+        Physics.SyncTransforms();
+        yield return null;
+        controller.FireOrRelease();
+        yield return null;
+        Check("chain grapple", controller.CurrentTarget == chainAnchor && !controller.IsSurfaceAttached);
+        controller.ReleaseMagnet(false);
+        Object.Destroy(wall);
+        Object.Destroy(chainAnchorObject);
+
+        controller.SetPolarity(MagneticPolarity.Cyan);
+        GameObject repSentinelObject = new GameObject("E2ERepSentinel");
+        repSentinelObject.transform.position = camera.transform.position + camera.transform.forward * 5f;
+        repSentinelObject.AddComponent<SphereCollider>().radius = 0.8f;
+        SentinelEnemy repSentinel = repSentinelObject.AddComponent<SentinelEnemy>();
+        Physics.SyncTransforms();
+        yield return null;
+        float repHealthBefore = repSentinel.Health;
+        controller.FireOrRelease();
+        yield return null;
+        Check("repulsion damages sentinel", repSentinel.Health < repHealthBefore && !controller.IsGrappling);
+        controller.SetPolarity(MagneticPolarity.Red);
+        Object.Destroy(repSentinelObject);
+
+        GameObject cameraWall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cameraWall.name = "E2ECameraWall";
+        cameraWall.transform.position = cameraRig.Target.position + Vector3.up * 1.35f - cameraRig.Forward * 1.0f;
+        cameraWall.transform.localScale = new Vector3(6f, 6f, 0.3f);
+        Physics.SyncTransforms();
+        yield return new WaitForSeconds(0.5f);
+        float cameraDistance = Vector3.Distance(Camera.main.transform.position, cameraRig.Target.position + Vector3.up * 1.35f);
+        Debug.Log("[E2E INFO] camera distance near wall=" + cameraDistance.ToString("0.00"));
+        Check("camera min distance near wall", cameraDistance >= 0.8f);
+        Object.Destroy(cameraWall);
 
         foreach (EnergyProjectile strayProjectile in Object.FindObjectsByType<EnergyProjectile>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
         {
@@ -88,7 +184,6 @@ public class GameplayEndToEndProbe : MonoBehaviour
 
         yield return null;
 
-        GameObject joule = GameObject.Find("Joule");
         GameObject sentinelObject = new GameObject("E2ESentinel");
         sentinelObject.transform.position = joule.transform.position + Vector3.up * 3f;
         sentinelObject.AddComponent<SphereCollider>().radius = 0.8f;
@@ -103,7 +198,27 @@ public class GameplayEndToEndProbe : MonoBehaviour
         Check("sentinel detection", sentinel.PlayerDetected && sentinel.State != SentinelState.Patrol);
         Object.Destroy(sentinelObject);
 
+        Vector3 clearPoint = new Vector3(spawnPoint.x, spawnPoint.y + 80f, spawnPoint.z);
+        jouleBody.transform.position = clearPoint;
+        jouleBody.linearVelocity = Vector3.zero;
+        jouleBody.angularVelocity = Vector3.zero;
+        jouleBody.useGravity = false;
+
         JouleHealth health = joule.GetComponent<JouleHealth>();
+        float realProjectileBefore = health.CurrentHealth;
+        GameObject realSentinelObject = new GameObject("E2ERealSentinel");
+        realSentinelObject.transform.position = clearPoint + Vector3.forward * 4f + Vector3.up * 1f;
+        realSentinelObject.AddComponent<SphereCollider>().radius = 0.8f;
+        realSentinelObject.AddComponent<SentinelEnemy>();
+        Physics.SyncTransforms();
+        yield return new WaitForSeconds(2.5f);
+        Check("sentinel projectile damages joule", health.CurrentHealth < realProjectileBefore);
+        health.Restore(health.MaxHealth);
+        Object.Destroy(realSentinelObject);
+        jouleBody.useGravity = true;
+        ResetJoule(jouleBody, spawnPoint);
+        yield return null;
+
         float healthBefore = health.CurrentHealth;
         GameObject projectileObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         projectileObject.name = "E2EProjectile";
@@ -131,6 +246,18 @@ public class GameplayEndToEndProbe : MonoBehaviour
         yield return null;
         Check("gravity restored after target destroyed", joule.GetComponent<Rigidbody>().useGravity);
 
+        controller.SetPolarity(MagneticPolarity.Cyan);
+        GameObject repFactoryObject = Object.Instantiate(sourceFactory.gameObject, camera.transform.position + camera.transform.forward * 7f, Quaternion.identity);
+        ContaminatedFactory repFactory = repFactoryObject.GetComponent<ContaminatedFactory>();
+        Physics.SyncTransforms();
+        yield return null;
+        float repFactoryHealthBefore = repFactory.Health;
+        controller.FireOrRelease();
+        yield return null;
+        Check("repulsion damages factory", repFactory.Health < repFactoryHealthBefore && !repFactory.IsDestroyed);
+        controller.SetPolarity(MagneticPolarity.Red);
+        Object.Destroy(repFactoryObject);
+
         BuildPad pad = Object.FindFirstObjectByType<BuildPad>();
         Check("construction pad", pad != null);
         if (pad != null)
@@ -138,7 +265,9 @@ public class GameplayEndToEndProbe : MonoBehaviour
             joule.transform.position = pad.transform.position + Vector3.up;
             Physics.SyncTransforms();
             yield return new WaitForFixedUpdate();
-            pad.BuildForTests();
+            yield return new WaitForFixedUpdate();
+            Check("build pad proximity", pad.PlayerInside);
+            Object.FindFirstObjectByType<GameplayInputRouter>().SimulateBuildForTests();
             yield return null;
             Check("turbine construction", GameProgress.Instance.TurbinesBuilt >= 1);
         }
@@ -190,20 +319,27 @@ public class GameplayEndToEndProbe : MonoBehaviour
                 }
             }
 
+            Quaternion rootBefore = builtTurbine.transform.rotation;
             Quaternion before = sampleBone != null ? sampleBone.rotation : Quaternion.identity;
-            yield return null;
-            yield return null;
+            yield return new WaitForSeconds(0.3f);
+            Quaternion rootAfter = builtTurbine.transform.rotation;
             Quaternion after = sampleBone != null ? sampleBone.rotation : Quaternion.identity;
+            float rootDelta = Quaternion.Angle(rootBefore, rootAfter);
             float angleDelta = sampleBone != null ? Quaternion.Angle(before, after) : -1f;
             rotorOk = hasAnimator || angleDelta > 0.01f;
-            Debug.Log(string.Format("[E2E INFO] turbine animator={0} boneDelta={1:0.00}", hasAnimator, angleDelta));
+            Debug.Log(string.Format("[E2E INFO] turbine animator={0} boneDelta={1:0.00} rootDelta={2:0.00}", hasAnimator, angleDelta, rootDelta));
+            Check("turbine root stable", rootDelta < 1f);
         }
 
         Check("turbine rotor setup", rotorOk);
+        Check("player above ground after build", IsPlayerAboveGround(joule));
+        Check("player not inside turbine collider", !IsPlayerInsideTurbineCollider(joule, builtTurbine));
 
         GameProgress.Instance.RegisterTurbineBuilt();
         GameProgress.Instance.RegisterTurbineBuilt();
         Check("victory transition", GameFlowController.Instance.IsFinished);
+
+        Check("no exceptions during run", !hadException);
 
         if (!failed)
         {
@@ -214,6 +350,7 @@ public class GameplayEndToEndProbe : MonoBehaviour
             Debug.LogError("[E2E FAIL] One or more gameplay checks failed.");
         }
 
+        Application.logMessageReceived -= OnLogReceived;
         Object.Destroy(anchorObject);
         Object.Destroy(factoryObject);
         if (mouse != null && mouse.added) InputSystem.RemoveDevice(mouse);
@@ -280,6 +417,51 @@ public class GameplayEndToEndProbe : MonoBehaviour
         }
 
         return null;
+    }
+
+    private static bool IsPlayerInsideTurbineCollider(GameObject joule, GameObject turbine)
+    {
+        if (joule == null || turbine == null)
+        {
+            return true;
+        }
+
+        Collider[] overlaps = Physics.OverlapCapsule(joule.transform.position + Vector3.up * 0.2f, joule.transform.position + Vector3.up * 1.8f, 0.3f, ~0, QueryTriggerInteraction.Ignore);
+        foreach (Collider overlap in overlaps)
+        {
+            if (overlap.transform.IsChildOf(turbine.transform) && !overlap.isTrigger)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPlayerAboveGround(GameObject joule)
+    {
+        if (joule == null)
+        {
+            return false;
+        }
+
+        return Physics.Raycast(joule.transform.position + Vector3.up, Vector3.down, out RaycastHit ground, 3f, ~0, QueryTriggerInteraction.Ignore)
+            && joule.transform.position.y >= ground.point.y - 0.2f;
+    }
+
+    private static void ResetJoule(Rigidbody body, Vector3 point)
+    {
+        body.transform.position = point + Vector3.up * 0.5f;
+        body.linearVelocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+    }
+
+    private void OnLogReceived(string condition, string stackTrace, LogType type)
+    {
+        if (type == LogType.Exception || condition.Contains("Exception") || condition.Contains("NullReference"))
+        {
+            hadException = true;
+        }
     }
 
     private void Check(string name, bool condition)

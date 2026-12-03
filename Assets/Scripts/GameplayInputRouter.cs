@@ -41,6 +41,11 @@ public sealed class GameplayInputRouter : MonoBehaviour
 
     public bool IsReady => playerMap != null && playerMap.enabled;
 
+    public void SimulateBuildForTests()
+    {
+        BuildPerformed?.Invoke();
+    }
+
     private void Awake()
     {
         playerInput = GetComponent<PlayerInput>();

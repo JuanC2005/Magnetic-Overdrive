@@ -33,6 +33,9 @@ public class SentinelEnemy : MagneticTarget
     [SerializeField] private GameObject projectilePrefab;
     [SerializeField] private Transform projectileOrigin;
 
+    [Header("Vida")]
+    [SerializeField] private float maxHealth = 100f;
+
     private Transform player;
     private JouleHealth playerHealth;
     private JouleMagneticController hookedSource;
@@ -43,10 +46,12 @@ public class SentinelEnemy : MagneticTarget
     private float attackTimer;
     private bool playerDetected;
     private bool destroyed;
+    private float health;
     private Renderer[] visorRenderers;
 
     public SentinelState State { get; private set; } = SentinelState.Patrol;
     public bool PlayerDetected => playerDetected;
+    public float Health => health;
 
     public void ConfigurePatrolPoints(Transform[] points)
     {
@@ -56,6 +61,7 @@ public class SentinelEnemy : MagneticTarget
     private void Awake()
     {
         SetKind(MagneticTargetKind.Sentinel);
+        health = maxHealth;
         SphereCollider sphere = GetComponent<SphereCollider>();
         sphere.radius = 0.8f;
         sphere.center = Vector3.zero;
@@ -166,6 +172,20 @@ public class SentinelEnemy : MagneticTarget
     public override void OnOverdrive(JouleMagneticController source)
     {
         if (!destroyed)
+        {
+            DestroyWithEffect();
+        }
+    }
+
+    public override void ReceiveMagneticDamage(float amount, JouleMagneticController source)
+    {
+        if (destroyed || amount <= 0f)
+        {
+            return;
+        }
+
+        health -= amount;
+        if (health <= 0f)
         {
             DestroyWithEffect();
         }
@@ -284,14 +304,18 @@ public class SentinelEnemy : MagneticTarget
 
     private GameObject CreateFallbackProjectile(Vector3 position)
     {
-        GameObject projectile = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        projectile.name = "SentinelEnergyProjectile";
+        GameObject projectile = new GameObject("SentinelEnergyProjectile");
         projectile.transform.position = position;
-        projectile.transform.localScale = Vector3.one * 0.18f;
-        Collider collider = projectile.GetComponent<Collider>();
-        if (collider != null)
+
+        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        visual.name = "Visual";
+        visual.transform.SetParent(projectile.transform, false);
+        visual.transform.localScale = Vector3.one * 0.18f;
+        Collider visualCollider = visual.GetComponent<Collider>();
+        if (visualCollider != null)
         {
-            Destroy(collider);
+            visualCollider.enabled = false;
+            Destroy(visualCollider);
         }
 
         Light light = projectile.AddComponent<Light>();
@@ -299,6 +323,7 @@ public class SentinelEnemy : MagneticTarget
         light.color = new Color(1f, 0.05f, 0.01f);
         light.range = 1.2f;
         light.intensity = 4f;
+
         projectile.AddComponent<SphereCollider>();
         projectile.AddComponent<EnergyProjectile>();
         return projectile;
@@ -385,6 +410,7 @@ public class SentinelEnemy : MagneticTarget
         GameObject effectObject = new GameObject("SentinelDestructionEffect");
         effectObject.transform.position = transform.position;
         ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.55f;
         main.loop = false;

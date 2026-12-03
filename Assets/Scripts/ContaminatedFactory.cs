@@ -81,7 +81,13 @@ public class ContaminatedFactory : MagneticTarget
         }
 
         Transform point = buildPadPoint != null ? buildPadPoint : transform;
-        GameObject padObject = Instantiate(buildPadPrefab, point.position, Quaternion.identity);
+        Vector3 padPosition = point.position;
+        if (Physics.Raycast(point.position + Vector3.up * 3f, Vector3.down, out RaycastHit groundHit, 30f, ~0, QueryTriggerInteraction.Ignore))
+        {
+            padPosition = new Vector3(padPosition.x, groundHit.point.y + 0.05f, padPosition.z);
+        }
+
+        GameObject padObject = Instantiate(buildPadPrefab, padPosition, Quaternion.identity);
         padObject.name = name + "_BuildPad";
         BuildPad pad = padObject.GetComponent<BuildPad>();
         pad?.Configure(turbinePrefab);
@@ -117,6 +123,7 @@ public class ContaminatedFactory : MagneticTarget
         GameObject effectObject = new GameObject("FactoryCollapseEffect");
         effectObject.transform.position = transform.position + Vector3.up * 2f;
         ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = particles.main;
         main.duration = 1.2f;
         main.loop = false;

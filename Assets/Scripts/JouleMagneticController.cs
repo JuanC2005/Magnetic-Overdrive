@@ -15,7 +15,7 @@ public class JouleMagneticController : MonoBehaviour
     [Header("Apuntado")]
     [SerializeField] private Camera aimCamera;
     [SerializeField] private float magnetRange = 35f;
-    [SerializeField] private float aimAssistRadius = 0.6f;
+    [SerializeField] private float aimAssistRadius = 1.2f;
     [SerializeField] private LayerMask aimMask = ~0;
 
     [Header("Cuerda fisica")]
@@ -29,6 +29,11 @@ public class JouleMagneticController : MonoBehaviour
     [SerializeField] private float energyRegeneration = 12f;
     [SerializeField] private float overdriveCost = 35f;
     [SerializeField] private float overdriveChargeTime = 0.25f;
+
+    [Header("Traccion y repulsion")]
+    [SerializeField] private float reelSpeed = 20f;
+    [SerializeField] private float repulsionDamage = 25f;
+    [SerializeField] private float repulsionRecoil = 7f;
 
     private Animator animator;
     private Rigidbody body;
@@ -52,6 +57,10 @@ public class JouleMagneticController : MonoBehaviour
     private bool overdriveTriggered;
     private bool wasAttached;
     private float ropeLength;
+    private bool surfaceAttached;
+    private bool surfaceHitValid;
+    private Vector3 surfaceAnchorPoint;
+    private Vector3 surfaceHitPoint;
 
     public MagneticPolarity Polarity => polarity;
     public MagneticTarget CurrentTarget => currentTarget;
@@ -60,7 +69,11 @@ public class JouleMagneticController : MonoBehaviour
     public Vector3 AimPoint => aimPoint;
     public float EnergyNormalized => maxEnergy <= 0f ? 0f : energy / maxEnergy;
     public bool IsPulling => pulling;
-    public bool IsAttached => currentTarget != null && rope != null && rope.HasTarget;
+    public bool IsSurfaceAttached => surfaceAttached;
+    public bool IsAttached => (currentTarget != null || surfaceAttached) && rope != null && rope.HasTarget;
+    public bool IsGrappling => IsAttached;
+
+    private bool IsAnchorLike => surfaceAttached || (currentTarget != null && currentTarget.Kind == MagneticTargetKind.Anchor);
 
     private void Awake()
     {
@@ -124,6 +137,7 @@ public class JouleMagneticController : MonoBehaviour
         {
             body.useGravity = true;
             currentTarget = null;
+            surfaceAttached = false;
             pulling = false;
             SetClimbing(0f);
             SetSwinging(false);
@@ -150,7 +164,7 @@ public class JouleMagneticController : MonoBehaviour
         if (!interactHeld)
         {
             SetClimbing(climbInput);
-            SetSwinging(Mathf.Abs(climbInput) <= 0.01f && currentTarget.Kind == MagneticTargetKind.Anchor);
+            SetSwinging(Mathf.Abs(climbInput) <= 0.01f && IsAnchorLike);
         }
 
         if (interactHeld)
@@ -160,10 +174,13 @@ public class JouleMagneticController : MonoBehaviour
                 BeginPull();
             }
 
-            overdriveTimer += Time.deltaTime;
-            if (!overdriveTriggered && overdriveTimer >= overdriveChargeTime)
+            if (!surfaceAttached && currentTarget != null)
             {
-                ActivateOverdrive();
+                overdriveTimer += Time.deltaTime;
+                if (!overdriveTriggered && overdriveTimer >= overdriveChargeTime)
+                {
+                    ActivateOverdrive();
+                }
             }
         }
         else
@@ -174,32 +191,46 @@ public class JouleMagneticController : MonoBehaviour
 
     private void FixedUpdate()
     {
-        if (!IsAttached || currentTarget == null)
+        if (!IsAttached)
         {
             return;
         }
 
         body.useGravity = false;
-        Vector3 anchor = currentTarget.transform.position;
+        Vector3 anchor = surfaceAttached ? surfaceAnchorPoint : currentTarget.transform.position;
         Vector3 toAnchor = anchor - transform.position;
         float distance = toAnchor.magnitude;
         Vector3 direction = distance > 0.001f ? toAnchor / distance : Vector3.up;
+
+        if (pulling && IsAnchorLike)
+        {
+            float step = reelSpeed * Time.fixedDeltaTime;
+            transform.position = Vector3.MoveTowards(transform.position, anchor, step);
+            ropeLength = Mathf.Max(0.5f, Vector3.Distance(transform.position, anchor));
+            body.linearVelocity = direction * Mathf.Max(0f, Vector3.Dot(body.linearVelocity, direction));
+            if (Vector3.Distance(transform.position, anchor) < 1.6f)
+            {
+                ReleaseMagnet(true);
+            }
+
+            return;
+        }
+
         Vector3 radialVelocity = Vector3.Project(body.linearVelocity, direction);
         float radialError = distance - ropeLength;
-        Vector3 springForce = direction * (radialError * ropeSpring) - radialVelocity * ropeDamping;
-        body.AddForce(springForce, ForceMode.Acceleration);
+        body.AddForce(direction * (radialError * ropeSpring) - radialVelocity * ropeDamping, ForceMode.Acceleration);
 
         if (Mathf.Abs(climbInput) > 0.01f)
         {
             body.AddForce(direction * (climbInput * climbSpeed), ForceMode.Acceleration);
         }
 
-        if (pulling && currentTarget.Kind != MagneticTargetKind.Anchor)
+        if (pulling && currentTarget != null)
         {
             body.AddForce(direction * 10f, ForceMode.Acceleration);
         }
 
-        if (cameraRig != null && (pulling || currentTarget.Kind != MagneticTargetKind.Anchor))
+        if (cameraRig != null && (pulling || !IsAnchorLike))
         {
             cameraRig.FaceTargetForward(1f - Mathf.Exp(-12f * Time.fixedDeltaTime));
         }
@@ -243,6 +274,8 @@ public class JouleMagneticController : MonoBehaviour
 
         rope?.Clear();
         currentTarget = null;
+        surfaceAttached = false;
+        surfaceHitValid = false;
         pulling = false;
         interactHeld = false;
         overdriveTriggered = false;
@@ -254,14 +287,38 @@ public class JouleMagneticController : MonoBehaviour
 
         if (launch)
         {
-            body.AddForce((releaseDirection + Vector3.up * 0.35f).normalized * releaseImpulse, ForceMode.VelocityChange);
+            Vector3 launchDirection = (cameraRig != null ? cameraRig.PlanarForward : transform.forward) + Vector3.up * 0.6f;
+            body.linearVelocity = launchDirection.normalized * releaseImpulse;
         }
     }
 
-    private void FireOrRelease()
+    public void FireOrRelease()
     {
-        if (IsAttached || (rope != null && rope.HasTarget))
+        if (polarity == MagneticPolarity.Cyan && aimTarget != null && !IsGrappling)
         {
+            RepulsionStrike();
+            return;
+        }
+
+        if (IsGrappling)
+        {
+            Vector3 currentAnchor = surfaceAttached
+                ? surfaceAnchorPoint
+                : (currentTarget != null ? currentTarget.transform.position : surfaceHitPoint + Vector3.up * 10f);
+
+            bool aimDifferent = aimTarget != null && aimTarget != currentTarget;
+            if (!aimDifferent && surfaceHitValid && Vector3.Distance(surfaceHitPoint, currentAnchor) > 2f)
+            {
+                aimDifferent = true;
+            }
+
+            if (aimDifferent)
+            {
+                ReleaseMagnet(false);
+                FireMagnet();
+                return;
+            }
+
             ReleaseMagnet(false);
             return;
         }
@@ -282,10 +339,34 @@ public class JouleMagneticController : MonoBehaviour
             cameraRig.FaceTargetForward(1f - Mathf.Exp(-20f * Time.deltaTime));
         }
 
-        Vector3 destination = aimTarget != null ? aimPoint : (aimCamera != null ? aimCamera.transform.position + aimCamera.transform.forward * 5f : transform.position + transform.forward * 5f);
         currentTarget = aimTarget;
+        surfaceAttached = false;
+
+        Vector3 destination;
+        if (currentTarget != null)
+        {
+            destination = aimPoint;
+        }
+        else if (surfaceHitValid)
+        {
+            surfaceAttached = true;
+            surfaceAnchorPoint = surfaceHitPoint;
+            destination = surfaceHitPoint;
+        }
+        else
+        {
+            destination = aimCamera != null ? aimCamera.transform.position + aimCamera.transform.forward * 5f : transform.position + transform.forward * 5f;
+        }
+
         rope.Fire(destination, currentTarget);
         missTimer = 0.35f;
+
+        if (surfaceAttached)
+        {
+            ropeLength = Mathf.Max(1.5f, Vector3.Distance(transform.position, surfaceAnchorPoint));
+            SetSwinging(true);
+            return;
+        }
 
         if (currentTarget == null)
         {
@@ -298,7 +379,25 @@ public class JouleMagneticController : MonoBehaviour
         SetSwinging(currentTarget.Kind == MagneticTargetKind.Anchor);
     }
 
-    private void BeginInteract()
+    private void RepulsionStrike()
+    {
+        if (aimTarget == null)
+        {
+            return;
+        }
+
+        SetAnimatorTrigger("MagnetThrow");
+        aimTarget.ReceiveMagneticDamage(repulsionDamage, this);
+        rope?.Fire(aimPoint, aimTarget);
+        missTimer = 0.18f;
+
+        if (cameraRig != null)
+        {
+            body.AddForce(-cameraRig.Forward * repulsionRecoil, ForceMode.VelocityChange);
+        }
+    }
+
+    public void BeginInteract()
     {
         if (!IsAttached)
         {
@@ -311,14 +410,14 @@ public class JouleMagneticController : MonoBehaviour
         BeginPull();
     }
 
-    private void EndInteract()
+    public void EndInteract()
     {
         interactHeld = false;
         overdriveTimer = 0f;
         overdriveTriggered = false;
         pulling = false;
         SetAnimatorBool("PullRope", false);
-        if (IsAttached)
+        if (IsAttached && currentTarget != null)
         {
             currentTarget.OnMagneticRelease(this);
         }
@@ -326,7 +425,7 @@ public class JouleMagneticController : MonoBehaviour
 
     private void BeginPull()
     {
-        if (currentTarget == null)
+        if (!IsGrappling)
         {
             return;
         }
@@ -335,7 +434,10 @@ public class JouleMagneticController : MonoBehaviour
         SetClimbing(0f);
         SetSwinging(false);
         SetAnimatorBool("PullRope", true);
-        currentTarget.OnMagneticPull(this);
+        if (currentTarget != null)
+        {
+            currentTarget.OnMagneticPull(this);
+        }
     }
 
     public void ActivateOverdrive()
@@ -368,6 +470,7 @@ public class JouleMagneticController : MonoBehaviour
         Ray ray = aimCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
         aimPoint = ray.origin + ray.direction * magnetRange;
         aimTarget = null;
+        surfaceHitValid = false;
         RaycastHit[] hits = Physics.SphereCastAll(ray, aimAssistRadius, magnetRange, aimMask, QueryTriggerInteraction.Collide);
         float closest = float.MaxValue;
         foreach (RaycastHit hit in hits)
@@ -381,6 +484,18 @@ public class JouleMagneticController : MonoBehaviour
             closest = hit.distance;
             aimTarget = candidate;
             aimPoint = hit.point;
+        }
+
+        if (aimTarget == null && Physics.Raycast(ray, out RaycastHit surfaceHit, magnetRange, aimMask, QueryTriggerInteraction.Ignore))
+        {
+            if (surfaceHit.collider.GetComponentInParent<JouleMagneticController>() == null
+                && surfaceHit.collider.GetComponentInParent<EnergyProjectile>() == null
+                && surfaceHit.collider.GetComponentInParent<MagneticTarget>() == null)
+            {
+                surfaceHitPoint = surfaceHit.point;
+                surfaceHitValid = true;
+                aimPoint = surfaceHit.point;
+            }
         }
     }
 

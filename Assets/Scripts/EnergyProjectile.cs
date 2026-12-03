@@ -20,6 +20,17 @@ public class EnergyProjectile : MonoBehaviour
         SphereCollider collider = GetComponent<SphereCollider>();
         collider.isTrigger = true;
         collider.radius = 0.12f;
+
+        Rigidbody body = GetComponent<Rigidbody>();
+        if (body == null)
+        {
+            body = gameObject.AddComponent<Rigidbody>();
+        }
+
+        body.isKinematic = true;
+        body.useGravity = false;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
     }
 
     private void Start()
@@ -46,13 +57,17 @@ public class EnergyProjectile : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        JouleHealth health = other.GetComponentInParent<JouleHealth>();
-        if (health == null)
+        if (other.GetComponentInParent<EnergyProjectile>() != null || other.GetComponentInParent<SentinelEnemy>() != null)
         {
             return;
         }
 
-        health.Damage(damage);
+        JouleHealth health = other.GetComponentInParent<JouleHealth>();
+        if (health != null)
+        {
+            health.Damage(damage);
+        }
+
         Destroy(gameObject);
     }
 }

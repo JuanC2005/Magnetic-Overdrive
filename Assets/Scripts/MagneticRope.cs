@@ -164,6 +164,7 @@ public class MagneticRope : MonoBehaviour
         GameObject sparksObject = new GameObject("MagneticImpactSparks");
         sparksObject.transform.position = position;
         ParticleSystem particles = sparksObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.35f;
         main.loop = false;
