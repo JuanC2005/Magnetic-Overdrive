@@ -16,39 +16,83 @@ public class MovimientoJoule3D : MonoBehaviour
 
     private Rigidbody rb;
     private Animator animator;
+    private GameplayInputRouter input;
+    private JouleCameraFollow cameraRig;
+    private JouleMagneticController magneticController;
     private Vector2 inputMovimiento;
     private bool enSuelo;
     private float tiempoBloqueoSuelo;
+
+    public bool EstaEnSuelo => enSuelo;
+    public Vector3 Velocidad => rb != null ? rb.linearVelocity : Vector3.zero;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
         rb.freezeRotation = true;
         animator = GetComponentInChildren<Animator>();
+        input = GetComponent<GameplayInputRouter>();
+        cameraRig = FindFirstObjectByType<JouleCameraFollow>();
+        magneticController = GetComponent<JouleMagneticController>();
+    }
+
+    private void OnEnable()
+    {
+        if (input != null)
+        {
+            input.MoveChanged += OnMoveChanged;
+            input.JumpPerformed += OnJumpPerformed;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (input != null)
+        {
+            input.MoveChanged -= OnMoveChanged;
+            input.JumpPerformed -= OnJumpPerformed;
+        }
     }
 
     public void OnMove(InputAction.CallbackContext context)
     {
-        inputMovimiento = context.ReadValue<Vector2>();
+        OnMoveChanged(context.ReadValue<Vector2>());
     }
 
     public void OnJump(InputAction.CallbackContext context)
     {
         if (context.performed && enSuelo)
         {
-            // Limpia velocidad vertical previa para que el salto siempre tenga la misma altura
-            rb.linearVelocity = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
-            rb.AddForce(Vector3.up * fuerzaSalto, ForceMode.Impulse);
+            Saltar();
+        }
+    }
 
-            // Evita detectar el suelo en los primeros frames del despegue
-            enSuelo = false;
-            tiempoBloqueoSuelo = 0.15f;
+    private void OnMoveChanged(Vector2 value) => inputMovimiento = value;
 
-            if (animator != null)
-            {
-                animator.SetBool("EnSuelo", false);
-                animator.SetTrigger("Saltar");
-            }
+    private void OnJumpPerformed() => Saltar();
+
+    private void Saltar()
+    {
+        if (magneticController != null && magneticController.IsAttached)
+        {
+            magneticController.ReleaseMagnet(true);
+            return;
+        }
+
+        if (!enSuelo)
+        {
+            return;
+        }
+
+        rb.linearVelocity = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
+        rb.AddForce(Vector3.up * fuerzaSalto, ForceMode.Impulse);
+        enSuelo = false;
+        tiempoBloqueoSuelo = 0.15f;
+
+        if (animator != null)
+        {
+            animator.SetBool("EnSuelo", false);
+            animator.SetTrigger("Saltar");
         }
     }
 
@@ -65,7 +109,19 @@ public class MovimientoJoule3D : MonoBehaviour
             enSuelo = rb.linearVelocity.y <= 0.1f && DetectarSuelo();
         }
 
-        Vector3 direccion = new Vector3(inputMovimiento.x, 0f, inputMovimiento.y).normalized;
+        Vector3 forward = cameraRig != null ? cameraRig.PlanarForward : Vector3.forward;
+        Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+        Vector3 direccion = (right * inputMovimiento.x + forward * inputMovimiento.y).normalized;
+
+        if (magneticController != null && magneticController.IsAttached)
+        {
+            if (animator != null)
+            {
+                animator.SetBool("EnSuelo", false);
+            }
+
+            return;
+        }
 
         if (direccion.magnitude >= 0.1f)
         {
@@ -84,7 +140,25 @@ public class MovimientoJoule3D : MonoBehaviour
         {
             animator.SetBool("EnSuelo", enSuelo);
             animator.SetFloat("Velocidad", direccion.magnitude, 0.1f, Time.fixedDeltaTime);
+
+            if (TieneParametro("VelocidadVertical", AnimatorControllerParameterType.Float))
+            {
+                animator.SetFloat("VelocidadVertical", rb.linearVelocity.y);
+            }
         }
+    }
+
+    private bool TieneParametro(string nombre, AnimatorControllerParameterType tipo)
+    {
+        foreach (AnimatorControllerParameter parametro in animator.parameters)
+        {
+            if (parametro.name == nombre && parametro.type == tipo)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool DetectarSuelo()
